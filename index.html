@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WarungLink — Pi Payment Links &amp; QR Invoices for Local Sellers</title>
+<meta name="description" content="Create a Pi payment link and QR invoice in seconds. Built for Indonesian food stalls, coffee shops, freelancers and community sellers in the Pi ecosystem.">
+<script src="https://sdk.minepi.com/pi-sdk.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{--bg:#17102b;--card:#241a45;--card2:#2d2160;--ink:#f5f1ff;--mut:#bdb1e8;--acc:#ffb347;--acc2:#7ee2a8;--bad:#ff8f8f;--line:#3d2f7a}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:linear-gradient(160deg,var(--bg),#241047);color:var(--ink);min-height:100vh}
+header{padding:20px;max-width:960px;margin:auto;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{display:flex;gap:12px;align-items:center}.logo img{width:52px;height:52px;border-radius:14px}
+h1{font-size:26px;margin:0}.sub{color:var(--mut);font-size:14px}
+main{max-width:960px;margin:auto;padding:0 20px 48px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px}
+.card h2{margin:0 0 14px;font-size:19px}
+label{display:block;font-size:13px;color:var(--mut);margin:12px 0 5px}
+input,select,textarea{width:100%;padding:12px;border-radius:11px;border:1px solid var(--line);background:#1b1239;color:var(--ink);font-size:16px}
+button{cursor:pointer;border:0;border-radius:12px;padding:13px 18px;font-size:16px;font-weight:700;background:var(--acc);color:#2a1600;width:100%;margin-top:16px}
+button.secondary{background:var(--card2);color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.5}
+.pill{display:inline-block;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;background:#3a2a78;color:var(--mut)}
+.pill.open{background:#14532d;color:var(--acc2)}.pill.paid{background:#1e3a8a;color:#bfdbfe}.pill.expired{background:#5b2121;color:var(--bad)}
+.amount{font-size:38px;font-weight:800;margin:6px 0}
+#qr{background:#fff;padding:14px;border-radius:14px;width:228px;height:228px;margin:14px auto;display:flex;align-items:center;justify-content:center;color:#333;font-size:13px;text-align:center}
+.linkbox{word-break:break-all;background:#1b1239;border:1px dashed var(--line);padding:11px;border-radius:11px;font-size:13px;color:var(--mut)}
+.inv{border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px;background:#1e1542}
+.inv b{font-size:16px}.row{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;text-align:center}
+.stats div{background:#1e1542;border:1px solid var(--line);border-radius:14px;padding:12px 4px}
+.stats b{font-size:20px;display:block}.stats span{font-size:12px;color:var(--mut)}
+.note{font-size:13px;color:var(--mut);line-height:1.55}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:22px;background:#0f0a24;border:1px solid var(--acc);color:var(--ink);padding:13px 18px;border-radius:13px;display:none;max-width:92vw;z-index:9}
+footer{max-width:960px;margin:auto;padding:0 20px 34px;color:var(--mut);font-size:13px}
+footer a{color:var(--acc)}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><img src="assets/logo.svg" alt="WarungLink logo">
+    <div><h1>WarungLink</h1><div class="sub">Pi payment links &amp; QR invoices for local sellers</div></div>
+  </div>
+  <div><span class="pill" id="modePill">PiNet preview</span> <span class="pill" id="userPill">Not signed in</span></div>
+</header>
+
+<main>
+  <section class="card" id="payCard" >
+    <h2 id="payTitle">Pay an invoice</h2>
+    <div id="payEmpty" class="note">Open a WarungLink payment link, or create your own invoice on the right. Anyone can preview an invoice here (PiNet-ready); signing in with Pi is only asked when you tap <b>Pay with Pi</b>.</div>
+    <div id="payBody" class="hidden">
+      <div class="row"><b id="pTitle"></b><span class="pill" id="pStatus"></span></div>
+      <div class="amount" id="pAmount"></div>
+      <div class="note" id="pMeta"></div>
+      <button id="payBtn">Pay with Pi</button>
+      <button class="secondary" id="demoPayBtn">Sandbox demo payment (no real Pi)</button>
+      <p class="note">Payments are in Pi only. In Pi Browser this calls Pi Authentication, then Pi.createPayment; the merchant backend approves and completes the payment through the Pi Platform API.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Create an invoice</h2>
+    <label>Seller / shop name</label><input id="fSeller" placeholder="Warung Sari" maxlength="40">
+    <label>What is it for?</label><input id="fTitle" placeholder="Kopi susu — 2 gelas" maxlength="80">
+    <label>Category</label><select id="fCat"></select>
+    <label>Amount (Pi)</label><input id="fAmount" type="number" min="0.0000001" step="any" placeholder="1.5">
+    <label>Note (optional)</label><input id="fMemo" placeholder="Table 4 / order #12" maxlength="140">
+    <label>Valid for (days)</label><input id="fDays" type="number" min="1" max="90" value="7">
+    <button id="createBtn">Create payment link + QR</button>
+    <div id="shareBox" class="hidden">
+      <div id="qr"></div>
+      <div class="linkbox" id="shareLink"></div>
+      <button class="secondary" id="copyBtn">Copy link</button>
+      <button class="secondary" id="waBtn">Share via WhatsApp</button>
+    </div>
+  </section>
+
+  <section class="card" style="grid-column:1/-1">
+    <h2>Seller dashboard <span class="note">(saved on this device)</span></h2>
+    <div class="stats">
+      <div><b id="stOpen">0</b><span>open invoices</span></div>
+      <div><b id="stOpenTotal">0 Pi</b><span>awaiting payment</span></div>
+      <div><b id="stPaidTotal">0 Pi</b><span>paid</span></div>
+    </div>
+    <div id="invList"></div>
+    <button class="secondary" id="seedBtn">Load sample invoices</button>
+  </section>
+</main>
+
+<footer>
+  WarungLink is an independent app for the Pi ecosystem, not affiliated with Pi Network.
+  Login is Pi Authentication only; transactions are Pi only. No email, phone or password is collected.
+  <a href="privacy.html">Privacy policy</a> · <a href="https://github.com/Fmaulana9/warunglink">Source code</a>
+</footer>
+<div id="toast"></div>
+
+<script src="invoice.js"></script>
+<script>
+// Set after registering the app in Pi Developer Web Console:
+// sandbox:true while testing in Pi Sandbox; API_BASE = your backend (server.js) URL.
+const CONFIG = { sandbox: true, apiBase: '' };
+const W = window.WarungLink;
+const $ = id => document.getElementById(id);
+let currentInvoice = null, accessToken = null;
+
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block'; setTimeout(()=>t.style.display='none',4200); }
+function store(){ try{return JSON.parse(localStorage.getItem('warunglink')||'[]')}catch(e){return[]} }
+function save(list){ localStorage.setItem('warunglink', JSON.stringify(list)); }
+
+// Pi SDK init (required before any Pi call). Safe outside Pi Browser: preview still works.
+(async function initPi(){
+  try{
+    if(window.Pi){ await Pi.init({version:'2.0', sandbox:CONFIG.sandbox});
+      $('modePill').textContent = CONFIG.sandbox ? 'Pi Sandbox' : 'Pi Browser'; }
+  }catch(e){ $('modePill').textContent='PiNet preview'; }
+})();
+
+async function signInWithPi(){
+  if(!window.Pi) throw new Error('Open this page in Pi Browser to sign in and pay.');
+  const auth = await Pi.authenticate(['username','payments'], onIncompletePayment);
+  accessToken = auth.accessToken;
+  $('userPill').textContent = '@' + auth.user.username;
+  if(CONFIG.apiBase){
+    await fetch(CONFIG.apiBase+'/api/verify',{method:'POST',headers:{Authorization:'Bearer '+accessToken}});
+  }
+  return auth;
+}
+function onIncompletePayment(payment){
+  if(CONFIG.apiBase && payment && payment.identifier){
+    return fetch(CONFIG.apiBase+'/api/payments/complete',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({paymentId:payment.identifier, txid:payment.transaction && payment.transaction.txid})});
+  }
+}
+
+async function payWithPi(){
+  if(!currentInvoice) return;
+  try{
+    await signInWithPi();
+    if(!CONFIG.apiBase){ toast('Backend not configured yet: register the app in Pi Developer Web Console and set CONFIG.apiBase. Use the sandbox demo button to preview the flow.'); return; }
+    Pi.createPayment(
+      { amount: currentInvoice.amount,
+        memo: 'WarungLink ' + currentInvoice.id + ' — ' + currentInvoice.title,
+        metadata: { invoiceId: currentInvoice.id, seller: currentInvoice.seller } },
+      { onReadyForServerApproval: async paymentId => {
+          await fetch(CONFIG.apiBase+'/api/payments/approve',{method:'POST',
+            headers:{'Content-Type':'application/json',Authorization:'Bearer '+accessToken},
+            body:JSON.stringify({paymentId, invoiceId:currentInvoice.id})}); },
+        onReadyForServerCompletion: async (paymentId, txid) => {
+          await fetch(CONFIG.apiBase+'/api/payments/complete',{method:'POST',
+            headers:{'Content-Type':'application/json',Authorization:'Bearer '+accessToken},
+            body:JSON.stringify({paymentId, txid})});
+          markPaid(currentInvoice.id); toast('Payment completed. Thank you!'); renderPay(); renderList(); },
+        onCancel: () => toast('Payment cancelled.'),
+        onError: err => toast('Payment error: ' + (err && err.message || err)) });
+  }catch(e){ toast(e.message || String(e)); }
+}
+
+function markPaid(id){
+  const list = store().map(i => i.id===id ? Object.assign({}, i, {status:'paid'}) : i);
+  save(list);
+  if(currentInvoice && currentInvoice.id===id) currentInvoice.status='paid';
+}
+
+function renderPay(){
+  if(!currentInvoice) return;
+  $('payEmpty').classList.add('hidden'); $('payBody').classList.remove('hidden');
+  const st = W.invoiceStatus(currentInvoice);
+  $('pTitle').textContent = currentInvoice.title;
+  $('pStatus').textContent = st; $('pStatus').className = 'pill ' + st;
+  $('pAmount').textContent = W.formatPi(currentInvoice.amount);
+  $('pMeta').textContent = 'Seller: ' + currentInvoice.seller + ' · ' + currentInvoice.category +
+    ' · Invoice ' + currentInvoice.id + ' · Due ' + new Date(currentInvoice.dueAt).toLocaleDateString() +
+    (currentInvoice.memo ? ' · ' + currentInvoice.memo : '');
+  $('payBtn').disabled = st !== 'open'; $('demoPayBtn').disabled = st !== 'open';
+}
+
+function renderList(){
+  const list = store(), s = W.summarize(list);
+  $('stOpen').textContent = s.open;
+  $('stOpenTotal').textContent = W.formatPi(s.openTotal);
+  $('stPaidTotal').textContent = W.formatPi(s.paidTotal);
+  $('invList').innerHTML = list.length ? '' : '<p class="note">No invoices yet. Create one above, or load samples.</p>';
+  list.slice().reverse().forEach(inv => {
+    const st = W.invoiceStatus(inv), div = document.createElement('div'); div.className='inv';
+    div.innerHTML = '<div class="row"><b></b><span class="pill '+st+'">'+st+'</span></div>' +
+      '<div class="note"></div>';
+    div.querySelector('b').textContent = inv.title + ' — ' + W.formatPi(inv.amount);
+    div.querySelector('.note').textContent = inv.seller + ' · ' + inv.id + ' · due ' + new Date(inv.dueAt).toLocaleDateString();
+    const btn = document.createElement('button'); btn.className='secondary'; btn.textContent='Open payment link';
+    btn.onclick = () => { location.hash = 'i=' + W.encodeInvoice(inv); currentInvoice = inv; renderPay(); scrollTo({top:0,behavior:'smooth'}); };
+    div.appendChild(btn); $('invList').appendChild(div);
+  });
+}
+
+function shareUrl(inv){ return location.origin + location.pathname + '#i=' + W.encodeInvoice(inv); }
+
+$('fCat').innerHTML = W.CATEGORIES.map(c=>'<option>'+c+'</option>').join('');
+$('createBtn').onclick = () => {
+  try{
+    const inv = W.createInvoice({ seller:$('fSeller').value, title:$('fTitle').value,
+      category:$('fCat').value, amount:$('fAmount').value, memo:$('fMemo').value, dueDays:$('fDays').value });
+    const list = store(); list.push(inv); save(list);
+    currentInvoice = inv; renderPay(); renderList();
+    const url = shareUrl(inv);
+    $('shareBox').classList.remove('hidden'); $('shareLink').textContent = url;
+    $('qr').innerHTML = '';
+    if(window.QRCode) new QRCode($('qr'), { text:url, width:200, height:200 });
+    else $('qr').textContent = url;
+    toast('Invoice created. Share the link or let the customer scan the QR.');
+  }catch(e){ toast(e.message); }
+};
+$('copyBtn').onclick = async () => { await navigator.clipboard.writeText($('shareLink').textContent); toast('Link copied.'); };
+$('waBtn').onclick = () => {
+  const text = encodeURIComponent('Pay with Pi: ' + currentInvoice.title + ' — ' + W.formatPi(currentInvoice.amount) + '\n' + shareUrl(currentInvoice));
+  window.open('https://wa.me/?text=' + text, '_blank');
+};
+$('payBtn').onclick = payWithPi;
+$('demoPayBtn').onclick = () => { markPaid(currentInvoice.id); renderPay(); renderList(); toast('Sandbox demo: invoice marked paid. No real Pi moved.'); };
+$('seedBtn').onclick = () => {
+  const now = Date.now();
+  const samples = [
+    {seller:'Warung Sari', title:'Nasi campur + es teh', category:'Food stall', amount:0.8, memo:'Table 2', dueDays:2},
+    {seller:'Kopi Pagi', title:'Kopi susu 2 gelas', category:'Coffee shop', amount:1.5, memo:'Order #12', dueDays:5},
+    {seller:'Dewi Design', title:'Logo design — final payment', category:'Freelance service', amount:25, memo:'Invoice 2 of 2', dueDays:14}
+  ].map((s,i)=>W.createInvoice(s, now - i*3600000));
+  save(store().concat(samples)); renderList(); toast('Sample invoices loaded.');
+};
+
+// Open invoice from shared link (#i=...) — preview without login (PiNet flow).
+(function fromHash(){
+  const m = location.hash.match(/i=([A-Za-z0-9_-]+)/);
+  if(m){ try{ currentInvoice = W.decodeInvoice(m[1]); renderPay(); }catch(e){ toast('That invoice link is invalid.'); } }
+  renderList();
+})();
+</script>
+</body>
+</html>
